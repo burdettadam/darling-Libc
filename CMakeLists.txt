@@ -37,12 +37,35 @@ include_directories(
 	"${CMAKE_CURRENT_SOURCE_DIR}/locale/FreeBSD"
 	"${CMAKE_CURRENT_SOURCE_DIR}/include/NetBSD"
 	"${CMAKE_CURRENT_SOURCE_DIR}/stdtime/FreeBSD"
+	# Apple builds with SRCROOT in the header search path; stdlib/FreeBSD/{abort,exit}.c
+	# include "stdio/FreeBSD/local.h" by that name and need the tree root here
+	"${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
 include_directories(BEFORE
 	"${CMAKE_CURRENT_SOURCE_DIR}/include"
 	"${CMAKE_CURRENT_SOURCE_DIR}/generated/private-include"
 )
+
+# The object libraries that also get a ppc slice (only with DARLING_PPC, see cmake/darling_ppc.cmake)
+# (without the _extsn variants: every function of them is already built with its DARWIN_EXTSN name in the
+# plain library, as the headers of the ppc compile give it that name)
+set(libc_ppc_object_libs
+	libc-db libc-compat libc-compat_cancelable libc-emulated libc-gdtoa libc-gen libc-gen_cancelable
+	libc-gmon libc-os libc-uuid libc-util libc-string libc-stdtime libc-sys libc-stdlib
+	libc-stdlib_cancelable libc-stdio libc-secure libc-regex
+	libc-posix1e libc-nls libc-net libc-net_cancelable libc-locale libc-darwin
+	libc-stdlib_psort_r)
+# The legacy variants of the i386 slice (the pre-UNIX2003, pre-1050 and 32-bit inode names of Mac OS X 10.4 and
+# 10.5), which the ppc slice mirrors: they exist when the i386 slice is built
+if (TARGET_i386)
+	list(APPEND libc_ppc_object_libs
+		libc-stdio_legacy libc-compat_legacy libc-stdlib_legacy libc-stdtime_legacy libc-gen_legacy
+		libc-string_legacy libc-gdtoa_legacy libc-regex_legacy libc-locale_legacy libc-net_legacy
+		libc-gen_pre1050 libc-gen_noinode64 libc-sys_noinode64)
+endif ()
+set(DARLING_PPC_OBJECT_TARGETS ${libc_ppc_object_libs})
+set(DARLING_PPC_OBJECT_OPTIONS "-D__warn_references(name,warning)=")
 
 add_subdirectory(db) # produces libc-db
 add_subdirectory(compat-43) # produces libc-compat
@@ -128,6 +151,8 @@ set(libc_fat_targets
 		libc-stdtime
 		libc-sys
 		libc-stdlib
+		libc-stdlib_psort_b
+		libc-stdlib_psort_r
 		libc-stdlib_extsn
 		libc-stdlib_cancelable
 		libc-stdio
@@ -167,7 +192,13 @@ if (libc_intel_archs)
 endif ()
 
 set(DYLIB_INSTALL_NAME "/usr/lib/system/libsystem_c.dylib")
-add_circular(system_c FAT OBJECTS
+add_circular(system_c FAT PPC
+	PPC_OBJECT_LIBRARIES ${libc_ppc_object_libs}
+	PPC_SIBLINGS system_kernel platform
+	# names of the functions that the headers of the ppc compile give their 10.4 and 10.5 variants (the long
+	# double variants have no different implementation here: a long double is not converted)
+	PPC_LINK_OPTIONS -alias_list ${CMAKE_CURRENT_SOURCE_DIR}/ppc-aliases.txt
+	OBJECTS
 	$<TARGET_OBJECTS:libc-db>
 	$<TARGET_OBJECTS:libc-compat>
 	$<TARGET_OBJECTS:libc-compat_cancelable>
@@ -185,6 +216,8 @@ add_circular(system_c FAT OBJECTS
 	$<TARGET_OBJECTS:libc-stdtime>
 	$<TARGET_OBJECTS:libc-sys>
 	$<TARGET_OBJECTS:libc-stdlib>
+	$<TARGET_OBJECTS:libc-stdlib_psort_b>
+	$<TARGET_OBJECTS:libc-stdlib_psort_r>
 	$<TARGET_OBJECTS:libc-stdlib_extsn>
 	$<TARGET_OBJECTS:libc-stdlib_cancelable>
 	$<TARGET_OBJECTS:libc-stdio>
@@ -259,6 +292,14 @@ add_darling_static_library(libc_static SOURCES
 	)
 add_dependencies(libc_static ranlib ${APPLE_TARGET_TRIPLET_PRIMARY}-ar)
 set_target_properties(libc_static PROPERTIES COMPILE_FLAGS "-ffunction-sections")
+
+# The static library of the ppc dyld: the same objects, as far as the ppc slice has them (the _extsn variants are
+# in the plain libraries there)
+if (DARLING_PPC)
+	darling_ppc_static_library(libc_static OBJECT_LIBRARIES
+		libc-gen_dyld libc-stdlib_dyld libc-string_dyld libc-sys_dyld libc-locale libc-stdio libc-stdtime libc-string
+		libc-gdtoa_dyld libc-secure libc-uuid libc-os libc-darwin)
+endif ()
 
 add_library(libc_static64 STATIC $<TARGET_OBJECTS:libc-x86_64>)
 add_dependencies(libc_static64 ranlib ${APPLE_TARGET_TRIPLET_PRIMARY}-ar)

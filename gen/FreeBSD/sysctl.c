@@ -43,12 +43,12 @@ __FBSDID("$FreeBSD: src/lib/libc/gen/sysctl.c,v 1.6 2007/01/09 00:27:55 imp Exp 
 #include <unistd.h>
 #include <string.h>
 
-#include "sysctl_internal.h"
+extern int __sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp,
+    void *newp, size_t newlen);
 
-
+__attribute__((disable_tail_calls))
 int
 sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp, void *newp, size_t newlen)
-__attribute__((disable_tail_calls))
 {
 	if (name[0] != CTL_USER) {
 		if (namelen == 2 && name[0] == CTL_KERN && name[1] == KERN_EXEC) {
@@ -76,15 +76,7 @@ __attribute__((disable_tail_calls))
 			*oldlenp = 2;
 			return 0;
 		}
-
-
-		int error = __sysctl(name, namelen, oldp, oldlenp, newp, newlen);
-		if (error < 0) {
-			return error;
-		}
-
-
-		return error;
+		return (__sysctl(name, namelen, oldp, oldlenp, newp, newlen));
 	}
 
 	if (newp != NULL) {
